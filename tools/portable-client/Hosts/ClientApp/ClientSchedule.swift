@@ -28,7 +28,7 @@ struct ClientSendTime: Equatable {
 }
 
 protocol ClientSchedule: AnyObject {
-    func sendNow(_ id: MessageId) -> Signal<Never, ClientFailure>
+    func sendNow(_ ids: [MessageId]) -> Signal<Never, ClientFailure>
     func move(_ id: MessageId, to time: Int32, period: Int32?) -> Signal<Never, ClientFailure>
 }
 
@@ -37,7 +37,7 @@ final class ClientEngineSchedule: ClientSchedule {
 
     init(_ engine: TelegramEngine) { self.engine = engine }
 
-    func sendNow(_ id: MessageId) -> Signal<Never, ClientFailure> { engine.messages.sendScheduledMessageNowInteractively(messageId: id) |> castError(ClientFailure.self) }
+    func sendNow(_ ids: [MessageId]) -> Signal<Never, ClientFailure> { engine.messages.sendScheduledMessagesNow(messageIds: ids) |> mapError { _ in .text("UnknownError") } }
 
     func move(_ id: MessageId, to time: Int32, period: Int32?) -> Signal<Never, ClientFailure> {
         engine.data.get(TelegramEngine.EngineData.Item.Messages.Message(id: id)) |> castError(ClientFailure.self) |> mapToSignal { [engine] found in
@@ -60,12 +60,14 @@ final class ClientSampleSchedule: ClientSchedule {
 
     init(_ postbox: Postbox) { self.postbox = postbox }
 
-    func sendNow(_ id: MessageId) -> Signal<Never, ClientFailure> {
-        change(id) { transaction, message in
-            transaction.deleteMessages([id], forEachMedia: nil)
-            let last = transaction.getTopPeerMessageId(peerId: id.peerId, namespace: Namespaces.Message.Cloud)?.id ?? 0
-            let sent = MessageId(peerId: id.peerId, namespace: Namespaces.Message.Cloud, id: last + 1)
-            _ = transaction.addMessages([message.stored(as: sent, at: Int32(Date().timeIntervalSince1970), message.attributes.filter { !($0 is OutgoingScheduleInfoMessageAttribute) })], location: .UpperHistoryBlock)
+    func sendNow(_ ids: [MessageId]) -> Signal<Never, ClientFailure> {
+        ids.reduce(.complete()) { sent, id in
+            sent |> then(change(id) { transaction, message in
+                transaction.deleteMessages([id], forEachMedia: nil)
+                let last = transaction.getTopPeerMessageId(peerId: id.peerId, namespace: Namespaces.Message.Cloud)?.id ?? 0
+                let sent = MessageId(peerId: id.peerId, namespace: Namespaces.Message.Cloud, id: last + 1)
+                _ = transaction.addMessages([message.stored(as: sent, at: Int32(Date().timeIntervalSince1970), message.attributes.filter { !($0 is OutgoingScheduleInfoMessageAttribute) })], location: .UpperHistoryBlock)
+            })
         }
     }
 
@@ -101,7 +103,7 @@ private extension Message {
 }
 
 extension ClientPages {
-    func schedule(_ id: PeerId, isSeen: Bool, at time: Int32? = nil, period: Int32? = nil, _ done: @escaping (ClientSendTime) -> Void) {
+    func schedule(_ id: PeerId, isSeen: Bool, at time: Int32? = nil, period: Int32? = nil, isAbove: Bool = false, _ done: @escaping (ClientSendTime) -> Void) {
         let start = time.flatMap { $0 == scheduleWhenOnlineTimestamp ? nil : Value.int(Int($0)) } ?? .null
         let state: [String: Value] = ["mode": "schedule", "peerId": .string(String(id.toInt64())), "start": start, "period": period.map { .int(Int($0)) } ?? .null]
         let made = make("app.date_picker", state) { [weak self] libraries in
@@ -114,7 +116,7 @@ extension ClientPages {
             libraries.implementAction("navigate.premium") { _, _ in self?.unavailable() }
         }
         guard let made else { return }
-        show(made, title: labels.text("ScheduleController.Title"), size: CGSize(width: 330, height: isSeen ? 270 : 240)) { if let time = ClientSendTime($0) { done(time) } }
+        show(made, title: labels.text("ScheduleController.Title"), size: CGSize(width: 330, height: isSeen ? 270 : 240), isAbove: isAbove) { if let time = ClientSendTime($0) { done(time) } }
     }
 
     private func pickDay(_ day: Double?, _ done: @escaping (Value) -> Void) {

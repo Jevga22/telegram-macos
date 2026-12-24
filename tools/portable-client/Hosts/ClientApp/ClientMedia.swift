@@ -202,7 +202,7 @@ final class ClientMedia {
         return Self.prefix + key
     }
 
-    func picture(_ file: URL) -> ClientImage? { pictures.image(file, edge: 300 * Screen.scale) }
+    func picture(_ file: URL, edge: Double = 300 * Screen.scale) -> ClientImage? { pictures.image(file, edge: edge) }
 
     private func standalone(_ resource: TelegramMediaResource, _ type: MediaResourceUserContentType) -> ClientResource {
         ClientResource(resource: resource, reference: .standalone(resource: resource), type: type, peerId: nil)

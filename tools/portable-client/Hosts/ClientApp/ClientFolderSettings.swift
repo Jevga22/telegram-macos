@@ -59,7 +59,8 @@ final class ClientFolderSettings {
     }
 
     var limits: Signal<Value, NoError> {
-        facts.get() |> map { ["premium": .bool($0.isPremium), "current": ["folders": .int($0.folders)], "max": ["folders": .int(Int($0.premium.maxFoldersCount))]] }
+        facts.get() |> map { ["premium": .bool($0.isPremium), "current": ["folders": .int($0.folders), "captionLength": .int(Int(($0.isPremium ? $0.premium : $0.plain).maxCaptionLength))],
+                          "max": ["folders": .int(Int($0.premium.maxFoldersCount)), "captionLength": .int(Int($0.premium.maxCaptionLength))]] }
     }
 
     func startList(_ call: LoomCall, _ emit: @escaping (Value) -> Void) -> () -> Void { backend.startFoldersList(call, emit) }

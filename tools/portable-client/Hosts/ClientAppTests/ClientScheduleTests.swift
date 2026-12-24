@@ -42,14 +42,6 @@ final class ClientScheduleTests: XCTestCase {
         }) ?? []
     }
 
-    private func attach(_ name: String, _ sample: SampleApp) throws {
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../app/assets/sample/\(name)").standardized
-        XCTAssertEqual(sample.app.window?.emitted?("dropped", [[.string(file.path)]]), true)
-        try sample.settle("the file") { self.attached(sample) == [name] && sample.app.window?.value("attached").asList?.first?.fields?["ready"] == true }
-    }
-
-    private func attached(_ sample: SampleApp) -> [String] { sample.app.window?.value("attached").asList?.compactMap { $0.fields?["name"]?.asString } ?? [] }
-
     private func openPlanned(_ sample: SampleApp) throws {
         try sample.settle("the button") { sample.shows("scheduled") }
         try sample.tap("scheduled")
@@ -203,21 +195,45 @@ final class ClientScheduleTests: XCTestCase {
         XCTAssertEqual(sample.app.window?.value("quote"), .null)
     }
 
-    func testTheListKeepsItsOwnFiles() throws {
-        let sample = try start()
+    func testAFileOfTheListIsPlannedToo() throws {
+        let sample = try start(), file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../app/assets/sample/music.mp3").standardized
         try openPlanned(sample)
-        try attach("music.mp3", sample)
-        try sample.tap("scheduled-close")
-        try sample.settle("the chat") { sample.history?.isScheduled == false && sample.history?.isLoading == false && self.attached(sample) == [] }
-        let _ = first(sample.account.postbox.transaction { $0.deleteMessages(ClientSample.planned.indices.map { MessageId(peerId: self.mira, namespace: Namespaces.Message.ScheduledCloud, id: Int32($0) + 1) }, forEachMedia: { _ in }) })
-        sample.draw(8)
-        XCTAssertTrue(sample.shows("scheduled"))
-        try sample.tap("scheduled")
-        try sample.settle("the file of the list") { sample.history?.isScheduled == true && self.attached(sample) == ["music.mp3"] }
-        try sample.tap("send")
+        XCTAssertEqual(sample.app.window?.emitted?("dropped", [[.string(file.path)]]), true)
+        try sample.settle("the window") { sample.app.main?.sending?.screen?.value("session").fields?["isPreparing"] == false }
+        try sample.tap("sendButton")
         try pickTime(sample)
         try sample.settle("the planned file") { self.messages(sample, self.mira, isScheduled: true).contains { ($0.media.first as? TelegramMediaFile)?.fileName == "music.mp3" } }
-        XCTAssertEqual(attached(sample), [])
+        try sample.settle("the closed window") { sample.app.main?.sending == nil && sample.app.screens["modal"] == nil }
+        XCTAssertEqual(sample.history?.isScheduled, true)
+    }
+
+    func testSendNowSendsTheWholeAlbum() throws {
+        let sample = try start(), own = ClientSample.accounts[0].peer.id, group: Int64 = 77, time = Int32(Date().timeIntervalSince1970) + 360_000
+        let ids = [Int32(11), Int32(12)].map { MessageId(peerId: mira, namespace: Namespaces.Message.ScheduledCloud, id: $0) }
+        let photos: [TelegramMediaImage] = try ["photo.png", "photo.jpg"].map { name in
+            let file = try XCTUnwrap(ClientSampleChannels.files.first { $0.file == name }?.id)
+            let picture = TelegramMediaImageRepresentation(dimensions: PixelDimensions(width: 512, height: 512), resource: LocalFileMediaResource(fileId: file), progressiveSizes: [], immediateThumbnailData: nil)
+            return TelegramMediaImage(imageId: MediaId(namespace: Namespaces.Media.LocalImage, id: file), representations: [picture], immediateThumbnailData: nil, reference: nil, partialReference: nil, flags: [])
+        }
+        let _ = first(sample.account.postbox.transaction { transaction in
+            transaction.addMessages(zip(ids, photos).map { id, photo in
+                StoreMessage(id: id, customStableId: nil, globallyUniqueId: nil, groupingKey: group, threadId: nil, timestamp: time, flags: [], tags: [], globalTags: [], localTags: [], forwardInfo: nil,
+                             authorId: own, text: "", attributes: [], media: [photo])
+            }, location: .Random)
+        })
+        try openPlanned(sample)
+        let main = try XCTUnwrap(sample.app.main), history = try XCTUnwrap(sample.history)
+        try sample.settle("the album") { history.albumPhotos(containing: ids[0]).count == 2 }
+        main.history(history, menu: try XCTUnwrap(history.message(ids[0])), asGroup: true)
+        try sample.pick(text("Chat.Context.Scheduled.SendNow", sample))
+        try sample.settle("the sent album") { self.messages(sample, self.mira, isScheduled: false).filter { $0.groupingKey == group }.count == 2 }
+        XCTAssertFalse(messages(sample, mira, isScheduled: true).contains { $0.groupingKey == group })
+    }
+
+    func testAMessageForAPersonWhoIsAwayHasNoClockTime() throws {
+        let labels = try XCTUnwrap(start().app.main?.labels)
+        XCTAssertEqual(labels.clock(scheduleWhenOnlineTimestamp), "")
+        XCTAssertFalse(labels.clock(1_800_000_000).isEmpty)
     }
 
     func testDaysOfPlannedMessagesSayWhatTheyMean() throws {

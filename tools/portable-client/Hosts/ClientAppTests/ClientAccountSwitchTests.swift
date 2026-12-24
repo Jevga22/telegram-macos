@@ -27,8 +27,8 @@ final class ClientAccountSwitchTests: XCTestCase {
             try sample.tap(label)
         }
         func checkEmptyComposer(line: UInt = #line) {
-            XCTAssertEqual(window.value("attached"), [], line: line)
-            XCTAssertEqual(window.value("attachedLast"), "", line: line)
+            XCTAssertNil(sample.app.main?.sending, line: line)
+            XCTAssertNil(sample.app.screens["modal"], line: line)
             XCTAssertEqual(window.value("draft"), "", line: line)
             XCTAssertEqual(window.value("quote"), .null, line: line)
             XCTAssertEqual(window.value("forwarding"), "", line: line)
@@ -37,19 +37,15 @@ final class ClientAccountSwitchTests: XCTestCase {
         try menu("Reply")
         try sample.settle("reply") { window.value("quote") != .null }
         sample.type("For this account only")
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../app/assets/sample/notes.txt").standardized
-        XCTAssertEqual(window.emitted?("dropped", [[.string(file.path)]]), true)
-        try sample.settle("staged file") { window.value("attached").asList?.first?.fields?["ready"] == true }
-        let item = try XCTUnwrap(window.value("attached").asList?.first?.fields)
-        XCTAssertEqual(item["name"], "notes.txt")
-        XCTAssertEqual(window.value("attachedLast"), item["id"])
         try menu("Forward")
         try sample.settle("forward") { window.value("forwarding") != "" }
         XCTAssertEqual(window.value("draft"), "For this account only")
         XCTAssertNotEqual(window.value("quote"), .null)
-        try sample.tap("settings-open")
-        try sample.tap("account:\(sample.account.id.int64)")
-        try sample.settle("switched") { !sample.shows("settings") && sample.app.screens["chats"] != nil }
+        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../app/assets/sample/notes.txt").standardized
+        XCTAssertEqual(window.emitted?("dropped", [[.string(file.path)]]), true)
+        try sample.settle("the window") { sample.app.main?.sending?.screen?.value("session").fields?["isPreparing"] == false }
+        sample.app.session.switchToAccount(sample.account.id)
+        try sample.settle("switched") { window.value("chat") == .null && sample.app.screens["chats"] != nil }
         XCTAssertEqual(window.value("chat"), .null)
         checkEmptyComposer()
         try open()

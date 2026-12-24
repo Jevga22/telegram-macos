@@ -14,6 +14,7 @@ final class ClientPreferences {
         var translateChats = false
         var rightToLeftInterface = true
         var ignoredCodes: [String] = []
+        var separatesMedia: Bool?
     }
 
     struct Pack: Equatable {
@@ -111,6 +112,10 @@ final class ClientPreferences {
         case "power.saving":
             return makeSetting(key, .bool, read: { .bool($0.powerSaving) }) { state, value in
                 if case let .bool(on) = value { state.powerSaving = on }
+            }
+        case "media.group_attachments":
+            return makeSetting(key, .bool, read: { .bool($0.separatesMedia != true) }) { state, value in
+                if case let .bool(on) = value { state.separatesMedia = !on }
             }
         case "power.low_battery":
             return makeSetting(key, .int(10 ... 100, step: 10), read: { .int($0.lowBattery) }) { state, value in

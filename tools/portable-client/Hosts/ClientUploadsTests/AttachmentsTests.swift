@@ -33,6 +33,7 @@ final class AttachmentsTests: XCTestCase {
     private func make() -> Attachments {
         let service = Platform.headless(isolatedHelpers: helpers).isolatedService(.imageDecode)
         let made = Attachments(box, photos: ImageDecodeIsolatedClient(service: { service }), panels: self.panels)
+        made.chosen = { [weak made] files, place, asPhotos in made?.add(files, to: place, asPhotos: asPhotos) }
         made.refused = { [weak self] reason, place in
             self?.refusals.append(reason)
             self?.refusedChats.insert(place)
@@ -90,25 +91,58 @@ final class AttachmentsTests: XCTestCase {
         XCTAssertEqual(refusals, [])
     }
 
-    func testAPictureThatCannotBecomeAPhotoIsNotSentAsItIs() throws {
+    func testAPictureThatCannotBecomeAPhotoStaysAFile() throws {
         let lake = try file("lake.jpg", "picture"), huge = try file("huge.jpg", "")
         let handle = try FileHandle(forWritingTo: huge)
         try handle.truncate(atOffset: UInt64(ImageDecodeRequest.maximumInputBytes) + 1)
         try handle.close()
         attachments.add([huge], to: chat, asPhotos: true)
-        wait("over the helper's input") { refusals == [.notAPhoto(huge)] }
-        XCTAssertEqual(helpers.receivedPayloads(of: IsolatedHelper.imageDecode.name).count, 0)
-        for failure in [.failure(.resourceLimit), .crash] as [HeadlessIsolatedHelpers.Answer] {
-            (refusals, answer) = ([], { _ in failure })
-            attachments.add([lake], to: chat, asPhotos: true)
-            wait("the helper gives no photo") { refusals == [.notAPhoto(lake)] }
-        }
-        XCTAssertTrue(attachments.items(chat).isEmpty)
-        XCTAssertEqual(waiting, [])
-        XCTAssertEqual(refusedChats, [chat])
-        attachments.add([lake], to: chat, asPhotos: false)
         settled(1)
-        XCTAssertEqual(refusals.count, 1)
+        XCTAssertEqual(helpers.receivedPayloads(of: IsolatedHelper.imageDecode.name).count, 0)
+        for (count, failure) in [.failure(.resourceLimit), .crash].enumerated() as EnumeratedSequence<[HeadlessIsolatedHelpers.Answer]> {
+            answer = { _ in failure }
+            attachments.add([lake], to: chat, asPhotos: true)
+            settled(count + 2)
+        }
+        XCTAssertTrue(attachments.items(chat).allSatisfy { !$0.isPicture && $0.ready?.photo == nil })
+        XCTAssertEqual(refusals, [])
+    }
+
+    func testPicturesTurnIntoFilesAndBack() throws {
+        attachments.add([try file("lake.jpg", "picture"), try file("a.txt", "a")], to: chat, asPhotos: true)
+        settled(2)
+        let ids = attachments.items(chat).map(\.id), first = attachments.items(chat).compactMap(\.ready?.id)
+        attachments.remake(chat, asPhotos: false)
+        XCTAssertEqual(attachments.items(chat).map { $0.ready == nil }, [true, false])
+        settled(2)
+        XCTAssertEqual(attachments.items(chat).map(\.id), ids)
+        XCTAssertEqual(attachments.items(chat).map(\.isPicture), [true, false])
+        XCTAssertNil(attachments.items(chat)[0].ready?.photo)
+        XCTAssertEqual(attachments.items(chat)[0].ready.flatMap { try? Data(contentsOf: attachments.file($0)) }, Data("picture".utf8))
+        attachments.remake(chat, asPhotos: true)
+        settled(2)
+        XCTAssertEqual(attachments.items(chat)[0].ready?.photo, PixelDimensions(width: 1280, height: 720))
+        XCTAssertEqual(attachments.items(chat)[1].ready?.id, first[1])
+        wait("only the last copies are left") { Set(waiting) == Set(attachments.items(chat).compactMap { $0.ready.map { String($0.id) } }) }
+    }
+
+    func testAQuickChangeKeepsOnlyTheLastCopy() throws {
+        attachments.add([try file("lake.jpg", "picture")], to: chat, asPhotos: true)
+        for asPhotos in [false, true, false] { attachments.remake(chat, asPhotos: asPhotos) }
+        settled(1)
+        XCTAssertNil(attachments.items(chat)[0].ready?.photo)
+        wait("one copy is left") { waiting == attachments.items(chat).compactMap { $0.ready.map { String($0.id) } } }
+    }
+
+    func testFilesMoveInTheList() throws {
+        attachments.add(try ["a", "b", "c"].map { try file("\($0).txt", $0) }, to: chat, asPhotos: false)
+        attachments.move(chat, from: 0, to: 2)
+        XCTAssertEqual(attachments.items(chat).map(\.name), ["b.txt", "c.txt", "a.txt"])
+        attachments.move(chat, from: 2, to: 1)
+        for (from, to) in [(0, 3), (-1, 0), (1, 1)] { attachments.move(chat, from: from, to: to) }
+        XCTAssertEqual(attachments.items(chat).map(\.name), ["b.txt", "a.txt", "c.txt"])
+        settled(3)
+        XCTAssertEqual(attachments.take(chat)?.map(\.name), ["b.txt", "a.txt", "c.txt"])
     }
 
     func testUnusableFilesAreRefused() throws {
@@ -218,7 +252,7 @@ final class AttachmentsTests: XCTestCase {
         attachments.add([try file("lake.jpg", "picture"), try file("Отчёт.PDF", "pdf"), try file("data", "?")], to: chat, asPhotos: true)
         settled(3)
         let reply = MessageId(peerId: Self.peer, namespace: Namespaces.Message.Cloud, id: 12)
-        let messages = Attachments.messages(try XCTUnwrap(attachments.take(chat)), caption: "Look", threadId: 3, reply: reply)
+        let messages = Attachments.messages(try XCTUnwrap(attachments.take(chat)), in: [.init(0 ..< 3, hasCaption: true)], grouped: false, caption: "Look", threadId: 3, reply: reply)
         var texts: [String] = [], replies: [MessageId?] = [], media: [Media] = [], threads: [Int64?] = []
         for case let .message(text, _, _, reference, thread, subject, _, group, _, _) in messages {
             texts.append(text)
@@ -228,7 +262,7 @@ final class AttachmentsTests: XCTestCase {
             XCTAssertNil(group)
         }
         XCTAssertEqual(texts, ["Look", "", ""])
-        XCTAssertEqual(replies, [reply, nil, nil])
+        XCTAssertEqual(replies, [reply, reply, reply])
         XCTAssertEqual(threads, [3, 3, 3])
         let photo = try XCTUnwrap(media[0] as? TelegramMediaImage), files = media.dropFirst().compactMap { $0 as? TelegramMediaFile }
         XCTAssertEqual(photo.representations.map(\.dimensions), [PixelDimensions(width: 1280, height: 720)])
@@ -237,43 +271,37 @@ final class AttachmentsTests: XCTestCase {
         XCTAssertEqual(files.map(\.size), [3, 1])
     }
 
-    func testAlbumsKeepTheirOrderReplyAndCaptionAcrossAFile() throws {
+    func testDocumentsCarryTheCaptionOnTheLastOne() throws {
+        attachments.add(try ["a", "b"].map { try file("\($0).txt", $0) }, to: chat, asPhotos: false)
+        settled(2)
+        var texts: [String] = []
+        for case let .message(text, _, _, _, _, _, _, _, _, _) in Attachments.messages(try XCTUnwrap(attachments.take(chat)), in: [.init(0 ..< 2, hasCaption: true)], grouped: true, caption: "Docs", threadId: nil, reply: nil) { texts.append(text) }
+        XCTAssertEqual(texts, ["", "Docs"])
+    }
+
+    func testAlbumsKeepTheirOrderReplyAndCaption() throws {
         let photo = try file("lake.jpg", "picture")
-        attachments.add([photo, photo], to: chat, asPhotos: true)
-        attachments.add([photo], to: chat, asPhotos: false)
-        attachments.add([photo, photo], to: chat, asPhotos: true)
-        settled(5)
-        let files = try XCTUnwrap(attachments.take(chat)), reply = MessageId(peerId: Self.peer, namespace: Namespaces.Message.Cloud, id: 12)
-        XCTAssertTrue(Attachments.exceedsSlowMode(files, forwards: 0))
-        let bold = MessageTextEntity(range: 0 ..< 4, type: .Bold)
-        let messages = Attachments.messages(files, caption: "Lake", entities: [bold], threadId: nil, reply: reply)
+        attachments.add([try file("notes.txt", "1"), photo, photo, photo], to: chat, asPhotos: true)
+        settled(4)
+        let files = try XCTUnwrap(attachments.take(chat)), reply = MessageId(peerId: Self.peer, namespace: Namespaces.Message.Cloud, id: 12), bold = MessageTextEntity(range: 0 ..< 4, type: .Bold)
+        let messages = Attachments.messages(files, in: [.init(0 ..< 3, hasCaption: true), .init(3 ..< 4, hasCaption: false)], grouped: true, caption: "Lake", entities: [bold], captionAbove: true,
+                                            hidden: [files[0].id, files[2].id], threadId: nil, reply: reply)
         XCTAssertEqual(messages.count, files.count)
         var groups: [Int64?] = []
         for (index, (message, file)) in zip(messages, files).enumerated() {
             guard case let .message(text, attributes, _, reference, _, subject, _, group, _, _) = message else { return XCTFail("Expected an attachment") }
             let resource = (reference?.media as? TelegramMediaImage)?.representations.first?.resource ?? (reference?.media as? TelegramMediaFile)?.resource
             XCTAssertEqual(resource?.id, file.resource.id)
-            XCTAssertEqual(text, index == 0 ? "Lake" : "")
-            XCTAssertEqual(attributes.compactMap { $0 as? TextEntitiesMessageAttribute }.flatMap(\.entities), index == 0 ? [bold] : [])
-            XCTAssertEqual(subject?.messageId, index < 2 ? reply : nil)
+            XCTAssertEqual(text, index == 1 ? "Lake" : "")
+            XCTAssertEqual(attributes.compactMap { $0 as? TextEntitiesMessageAttribute }.flatMap(\.entities), index == 1 ? [bold] : [])
+            XCTAssertEqual(attributes.contains { $0 is MediaSpoilerMessageAttribute }, index == 2)
+            XCTAssertTrue(attributes.contains { $0 is InvertMediaMessageAttribute })
+            XCTAssertEqual(subject?.messageId, reply)
             groups.append(group)
         }
         let first = try XCTUnwrap(groups.first ?? nil), last = try XCTUnwrap(groups.last ?? nil)
         XCTAssertNotEqual(first, last)
-        XCTAssertEqual(groups, [first, first, nil, last, last])
-    }
-
-    func testSlowModeCountsAnAlbumOnceAndKeepsForwardsSeparate() throws {
-        attachments.add(Array(repeating: try file("lake.jpg", "picture"), count: 11), to: chat, asPhotos: true)
-        settled(11)
-        let files = try XCTUnwrap(attachments.take(chat)), album = Array(files.prefix(10))
-        XCTAssertFalse(Attachments.exceedsSlowMode(album, forwards: 0))
-        XCTAssertTrue(Attachments.exceedsSlowMode(album, forwards: 1))
-        XCTAssertTrue(Attachments.exceedsSlowMode(files, forwards: 0))
-        var groups: [Int64?] = []
-        for case let .message(_, _, _, _, _, _, _, group, _, _) in Attachments.messages(files, caption: "", threadId: nil, reply: nil) { groups.append(group) }
-        let first = try XCTUnwrap(groups.first ?? nil)
-        XCTAssertEqual(groups, Array<Int64?>(repeating: first, count: 10) + [nil])
+        XCTAssertEqual(groups, [first, first, first, last])
     }
 
     func testEveryTopicHoldsItsOwnFilesUntilTheChatIsLeft() throws {

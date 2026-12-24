@@ -15,6 +15,7 @@ struct ClientChatHeader {
     var attachable = false
     var photosBanned = false
     var filesBanned = false
+    var textBanned = false
     var isSlow = false
     var muted = false
     var isClosed = false
@@ -179,6 +180,7 @@ final class ClientHistory {
             self?.header.isBot = (peerViewMainPeer(view) as? TelegramUser)?.botInfo != nil
             self?.header.photosBanned = Self.isBanned(peerViewMainPeer(view), .banSendPhotos)
             self?.header.filesBanned = Self.isBanned(peerViewMainPeer(view), .banSendFiles)
+            self?.header.textBanned = Self.isBanned(peerViewMainPeer(view), .banSendText)
             self?.header.isSlow = (peerViewMainPeer(view) as? TelegramChannel)?.isRestrictedBySlowmode ?? false
             self?.header.muted = (view.notificationSettings as? TelegramPeerNotificationSettings)?.isMuted ?? false
             self?.header.topics = ClientTopics.view(peerViewMainPeer(view), view.cachedData)
@@ -267,9 +269,13 @@ final class ClientHistory {
         rows.first { $0.tiles.contains { $0.id == id } }?.tiles.map(\.id) ?? []
     }
 
-    func forwardTargets(_ id: MessageId, asGroup: Bool) -> [MessageId] {
+    func targets(_ id: MessageId, asGroup: Bool) -> [MessageId] {
         let group = asGroup ? album(id) : []
-        let ids = group.isEmpty ? [id] : group
+        return group.isEmpty ? [id] : group
+    }
+
+    func forwardTargets(_ id: MessageId, asGroup: Bool) -> [MessageId] {
+        let ids = targets(id, asGroup: asGroup)
         return Self.canForward(ids, from: peerId, protected: media.protected.contains(peerId), lookup: message) ? ids : []
     }
 

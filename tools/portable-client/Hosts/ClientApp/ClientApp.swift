@@ -26,7 +26,6 @@ final class ClientApp {
     private(set) var main: ClientMain?
     private var walk: ClientWalk?
     private(set) var proxies: ClientProxies?
-    var art: ((String, Canvas, CGRect) -> Bool)?
     private var dialogs: [(ClientDialog, (String) -> Void)] = []
     private var levels: [[Value]] = []
     private var picked: ((Value) -> Void)?
@@ -54,7 +53,6 @@ final class ClientApp {
         let window = try screen("client.window", libraries: { _ in })
         window.embedded = { [weak self] in $0.hasPrefix("screen:") ? self?.screens[String($0.dropFirst(7))] : nil }
         window.emitted = { [weak self] name, arguments in self?.handle(name, arguments) ?? false }
-        window.draw { [weak self] in self?.art?($0, $1, $2) ?? false }
         window.settled = { [weak self] in
             self?.placeFocus()
             return false
@@ -147,7 +145,6 @@ final class ClientApp {
         auth = nil
         walk = nil
         main = nil
-        art = nil
         wanted = nil
         dialogs.removeAll()
         picked = nil

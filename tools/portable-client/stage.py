@@ -105,7 +105,7 @@ APP_IMPORTS = re.compile(r"^import (?:AuthenticationServices|FoundationUtils|InA
 AUTH = "packages/AuthUI/Sources/AuthUI/Loom"
 LINKED = files.links(REPO, REPO) | files.links(IOS, IOS) if sys.platform == "win32" else frozenset()
 DOCUMENTS = {
-    **{f"client.{name}": "tools/portable-client/Loom" for name in ("window", "general", "service")},
+    **{f"client.{name}": "tools/portable-client/Loom" for name in ("window", "general", "service", "caption")},
     "theme.topic-icon": "packages/TelegramTheme/Sources/ThemeInk/Loom",
     **{f"chatlist.{name}": "packages/ChatListUI/Sources/ChatListUI/Loom" for name in ("list", "search", "search-tabs", "folders", "header-control")},
     **{f"folder.{name}": "packages/ChatListUI/Sources/ChatListUI/Loom" for name in ("sharelink", "sharing")},
@@ -125,6 +125,8 @@ DOCUMENTS = {
     **{f"invite.{name}": "packages/InviteLinksUI/Sources/InviteLinksUI/Loom" for name in ("links", "edit", "details")},
     "entertainment.emojies": "packages/EntertainmentUI/Sources/EntertainmentUI/Loom",
     "client.peer.edit": "tools/portable-client/Loom",
+    **{f"media.preview_{name}": "packages/PreviewSenderUI/Sources/PreviewSenderUI/Loom" for name in ("sender", "album", "presentation")},
+    "chat.media.preview": "packages/ChatUI/Sources/ChatUI/Loom",
     **{f"peermedia.{name}": "packages/PeerMediaUI/Sources/PeerMediaUI/Loom" for name in ("window", "track")},
     "chat.reactions.bar": "packages/ChatCompactRows/Sources/ChatCompactRows/Loom",
     **{f"settings.{name}": "packages/SettingsUI/Sources/SettingsUI/Loom" for name in ("editAccountInfo", "username", "phone.intro")},

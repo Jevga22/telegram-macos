@@ -72,7 +72,7 @@ final class ClientLabels {
 
     func votes(_ poll: ClientPoll) -> String { poll.total > 0 ? counted(poll.totalKey, poll.total) : text(poll.totalKey) }
 
-    func clock(_ timestamp: Int32) -> String { time.string(from: date(timestamp)) }
+    func clock(_ timestamp: Int32) -> String { timestamp == scheduleWhenOnlineTimestamp ? "" : time.string(from: date(timestamp)) }
 
     func brief(_ timestamp: Int32) -> String {
         let at = date(timestamp), calendar = Calendar.current

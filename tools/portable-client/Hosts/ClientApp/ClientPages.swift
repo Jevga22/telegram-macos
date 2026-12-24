@@ -41,8 +41,19 @@ final class ClientPages {
     }
 
     private var stack: [Page] = []
-    private var modals: [(screen: Screen, title: String, button: String?, destructive: Bool, size: CGSize, done: (Value) -> Void, cancelled: () -> Void)] = []
-    private var modal: (screen: Screen, title: String, button: String?, destructive: Bool, size: CGSize, done: (Value) -> Void, cancelled: () -> Void)? { modals.last }
+    private struct Modal {
+        let screen: Screen
+        let title: String
+        let button: String?
+        let destructive: Bool
+        let hasHeader: Bool
+        var size: CGSize
+        let done: (Value) -> Void
+        let cancelled: () -> Void
+    }
+
+    private var modals: [Modal] = []
+    private var modal: Modal? { modals.last }
     private var focus: [String] = []
 
     init(_ app: ClientApp, account: ClientAccount, labels: ClientLabels, avatars: ClientAvatars) {
@@ -340,8 +351,10 @@ final class ClientPages {
         if let made = make(id, state) { show(made, button: sheet.button.isEmpty ? nil : sheet.button, destructive: sheet.destructive, focus: focus, size: size, done) }
     }
 
-    func show(_ made: Screen, title: String = "", button: String? = nil, destructive: Bool = false, focus: [String] = [], size: CGSize = CGSize(width: 440, height: 560), isAbove: Bool = false, cancelled: @escaping () -> Void = {}, _ done: @escaping (Value) -> Void = { _ in }) {
-        (modals, self.focus) = ((isAbove ? modals : []) + [(made, title, button, destructive, size, done, cancelled)], focus)
+    func show(_ made: Screen, title: String = "", button: String? = nil, destructive: Bool = false, focus: [String] = [], size: CGSize = CGSize(width: 440, height: 560), hasHeader: Bool = true, isAbove: Bool = false, cancelled: @escaping () -> Void = {}, _ done: @escaping (Value) -> Void = { _ in }) {
+        let replaced = isAbove ? [] : modals.map(\.cancelled)
+        (modals, self.focus) = ((isAbove ? modals : []) + [Modal(screen: made, title: title, button: button, destructive: destructive, hasHeader: hasHeader, size: size, done: done, cancelled: cancelled)], focus)
+        replaced.reversed().forEach { $0() }
         made.settled = { [weak self, weak made] in
             guard let self, let made, self.modal?.screen === made else { return false }
             if self.focus.contains(where: { made.focus(on: $0) }) { self.focus = [] }
@@ -351,6 +364,24 @@ final class ClientPages {
         app.place(made, "modal")
         _ = made.send("appear")
         showModal()
+    }
+
+    func shows(_ made: Screen?) -> Bool { modal.map { $0.screen === made } == true }
+
+    var windowHeight: CGFloat { app.window?.size.height ?? 0 }
+
+    func resize(_ made: Screen, _ size: CGSize) {
+        guard let index = modals.firstIndex(where: { $0.screen === made }), modals[index].size != size else { return }
+        modals[index].size = size
+        showModal()
+    }
+
+    func dismiss(_ made: Screen?) {
+        guard let index = modals.firstIndex(where: { $0.screen === made }) else { return }
+        let cancelled = modals[index...].map(\.cancelled)
+        modals.removeSubrange(index...)
+        placeModal()
+        cancelled.reversed().forEach { $0() }
     }
 
     private func placeModal() {
@@ -374,11 +405,12 @@ final class ClientPages {
     }
 
     private func showModal() {
-        guard let (made, title, key, destructive, size, _, _) = modal else { return }
+        guard let modal else { return }
+        let (made, title, size) = (modal.screen, modal.title, modal.size)
         let button = made.value("primaryButton").fields ?? made.value("button").fields, heading = made.value("heading").fields?["text"]?.asString ?? ["heading", "modalTitle", "promptTitle", "title"].compactMap { made.value($0).asString }.first { !$0.isEmpty }.map { labels.text($0) }
         let canSave = made.value("canSave")
         let enabled = (button?["enabled"] ?? (canSave != .null ? canSave : made.value("valid"))) != false
-        app.show(["modal": ["title": .string(title.isEmpty ? heading ?? labels.text(made.title) : title), "button": .string(key.map { labels.text(button?["title"]?.asString ?? $0) } ?? ""), "destructive": button?["destructive"] ?? .bool(destructive),
+        app.show(["modal": ["title": .string(title.isEmpty ? heading ?? labels.text(made.title) : title), "button": .string(modal.button.map { labels.text(button?["title"]?.asString ?? $0) } ?? ""), "destructive": button?["destructive"] ?? .bool(modal.destructive), "header": .bool(modal.hasHeader),
                             "loading": button?["loading"] ?? false, "enabled": .bool(enabled), "width": .int(Int(size.width)), "height": .int(Int(size.height))]])
     }
 }

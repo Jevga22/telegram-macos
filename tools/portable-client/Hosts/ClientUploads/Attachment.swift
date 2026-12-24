@@ -25,7 +25,8 @@ public struct Attachment {
 
     private static let types = [
         "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp", "gif": "image/gif", "heic": "image/heic", "bmp": "image/bmp", "tif": "image/tiff", "tiff": "image/tiff", "svg": "image/svg+xml",
-        "mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm", "mkv": "video/x-matroska", "mp3": "audio/mpeg", "m4a": "audio/mp4", "ogg": "audio/ogg", "flac": "audio/flac", "wav": "audio/x-wav",
+        "mp4": "video/mp4", "mov": "video/quicktime", "webm": "video/webm", "mkv": "video/x-matroska", "mp3": "audio/mpeg", "m4a": "audio/mp4", "ogg": "audio/ogg", "flac": "audio/flac", "wav": "audio/x-wav", "aac": "audio/aac",
+        "opus": "audio/ogg", "oga": "audio/ogg", "aif": "audio/x-aiff", "aiff": "audio/x-aiff", "mid": "audio/midi", "midi": "audio/midi",
         "txt": "text/plain", "csv": "text/csv", "html": "text/html", "json": "application/json", "pdf": "application/pdf", "zip": "application/zip", "rtf": "application/rtf",
         "docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         "pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
@@ -35,23 +36,21 @@ public struct Attachment {
 struct AttachmentMaker {
     static let pictures: Set<String> = ["jpg", "jpeg", "png", "webp"]
 
+    static func isPicture(_ file: URL) -> Bool { pictures.contains(file.pathExtension.lowercased()) }
+
     let box: MediaBox
     let photos: ImageDecodeIsolatedClient
     let folder: URL
 
     func copy(_ id: Int64) -> URL { folder.appendingPathComponent(String(id)) }
 
-    func make(_ file: URL, id: Int64, asPhoto: Bool, limit: Int64) -> Result<Attachment, Attachments.Refusal> {
+    func make(_ file: URL, id: Int64, asPhoto: Bool, edge: Int, limit: Int64) -> Result<Attachment, Attachments.Refusal> {
         let name = file.lastPathComponent, source = file.resolvingSymlinksInPath()
         guard let size = Self.size(source), size > 0, FileManager.default.isReadableFile(atPath: source.path) else { return .failure(.unreadable(name)) }
-        if asPhoto, Self.pictures.contains(file.pathExtension.lowercased()) {
-            guard size <= ImageDecodeRequest.maximumInputBytes else { return .failure(.notAPhoto(file)) }
+        if asPhoto, Self.isPicture(file), size <= ImageDecodeRequest.maximumInputBytes {
             guard let data = try? Data(contentsOf: source) else { return .failure(.unreadable(name)) }
-            switch encoded(data) {
-            case let .success(photo):
+            if case let .success(photo) = encoded(data, edge) {
                 return stored(id, limit) { try photo.jpeg.write(to: $0) }.map { Attachment(id: id, name: name, bytes: $0, photo: PixelDimensions(width: Int32(photo.width), height: Int32(photo.height))) }
-            case .failure(.rejected(.unsupportedInput)): break
-            case .failure: return .failure(.notAPhoto(file))
             }
         }
         guard size <= limit else { return .failure(.tooLarge(limit)) }
@@ -75,10 +74,10 @@ struct AttachmentMaker {
         return .failure(refusal)
     }
 
-    private func encoded(_ data: Data) -> Result<EncodedPhoto, IsolatedServiceError> {
+    private func encoded(_ data: Data, _ edge: Int) -> Result<EncodedPhoto, IsolatedServiceError> {
         let done = DispatchSemaphore(value: 0)
         var outcome = Result<EncodedPhoto, IsolatedServiceError>.failure(.unavailable)
-        photos.photo(data) {
+        photos.photo(data, maximumEdge: edge) {
             outcome = $0
             done.signal()
         }

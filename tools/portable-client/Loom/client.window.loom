@@ -12,8 +12,6 @@ state dialog = nil
 state menu = nil
 state menuAt = ["x": 0, "y": 0]
 state quote = nil
-state attached = []
-state attachedLast = ""
 state forwarding = ""
 state sharing = ""
 state searching = false
@@ -40,8 +38,7 @@ func covered() = menu != nil || dialog != nil || modal != nil
 func chatStatus() = (chat.connection ?? "") == "" ? chat.status : lower(l10n("Chat.ConnectingStatus." + chat.connection))
 func forwards() = quote != nil && quote.forward == true
 func carried() = sharing != "" ? sharing : forwarding
-func files() = quote != nil && quote.edit == true ? [] : attached
-func canSend() = count(filter(files(), file => !file.ready)) == 0 && (trim(draft) != "" || count(files()) > 0 || forwards())
+func canSend() = trim(draft) != "" || forwards()
 
 func unreadLabel(unread) = unread <= 0 ? "" : unread == 1 ? l10n("VoiceOver.Chat.UnreadMessages_one", unread) : l10nPlural("VoiceOver.Chat.UnreadMessages", unread)
 
@@ -124,32 +121,6 @@ component QuoteLine(title, text, icon) {
         }.fillWidth()
         content
     }.padding(h: 16).frame(height: 44).fillWidth()
-}
-
-component AttachedFiles() {
-    let look = ["bg": "surface", "remove": "client.remove", "removeW": 8, "removeH": 8]
-    ScrollView(.horizontal, reveal: attachedLast == "" ? "" : "attached." + attachedLast) {
-        HStack(spacing: 8, alignment: .top) {
-            for file in attached key file.id {
-                let width = file.photo ? 64 : 200
-                ChatInputStagedTile(s: look, id: "attached." + file.id, width: width) {
-                    if file.photo {
-                        ChatInputStagedThumb(name: "client-attached:" + file.id)
-                    } else {
-                        ZStack {
-                            Icon(name: "client.file").frame(width: 20, height: 20)
-                        }.frame(width: 40, height: 40).cornerRadius(20).background("accent").margin(leading: 12, top: 12)
-                        VStack(spacing: 2, alignment: .leading) {
-                            Label(text: file.name, role: .textMedium).lineLimit(1).lineBreak(.middle).frame(maxWidth: 112)
-                            Label(text: file.info, role: "caption", tone: "secondary").lineLimit(1).frame(maxWidth: 112)
-                        }.frame(height: 64).justify(.center).margin(leading: 62)
-                    }
-                    ChatInputStagedRemove(s: look, id: "attached-remove." + file.id).margin(leading: width - 24, top: 4)
-                        .accessibility(l10n("Chat.InputStagedFilesView.Remove"), role: "button").onTap { emit("fileRemoved", file.id) }
-                }.clip().accessibility(file.name).tooltip(file.name)
-            }
-        }.padding(h: 14).padding(top: 10)
-    }.frame(height: 76).fillWidth()
 }
 
 component DialogButton(title, primary = false, destructive = false, enabled = true) {
@@ -303,7 +274,6 @@ ZStack(alignment: .topLeading) {
                             TintedLabel(text: l10n("Chat.Input.StartBot"), font: 13, ink: "accent", weight: "medium")
                         }.frame(height: 52).fillWidth().accessibility(l10n("Chat.Input.StartBot"), role: "button").id("chat-start").onTap { emit("startBot") }
                     } else {
-                    if count(files()) > 0 { AttachedFiles().id("attached") }
                     HStack(spacing: 10, alignment: .bottom) {
                         if chat.attachable == true {
                             IconAction(image: "icon.chatInputAttach", size: 32).cornerRadius(16, curve: "circular").hoverColor("track").accessibility(l10n("VoiceOver.AttachMedia"), role: "button").id("attach")
@@ -318,7 +288,7 @@ ZStack(alignment: .topLeading) {
                             IconAction(image: "theme:Icon_ReplyMarkupButton:" + (keyboard.shown ? "accent" : "grayIcon"), size: 32).cornerRadius(16, curve: "circular").hoverColor("track").accessibility(l10n("VoiceOver.BotKeyboard"), role: "button").id("keyboard-toggle")
                                 .onTap { emit("keyboardToggle") }
                         }
-                        if chat.hasScheduled == true && draft == "" && quote == nil && count(files()) == 0 {
+                        if chat.hasScheduled == true && draft == "" && quote == nil {
                             IconAction(image: "icon.chatInputScheduled", size: 32).cornerRadius(16, curve: "circular").hoverColor("track").accessibility(l10n("VoiceOver.ScheduledMessages"), role: "button").id("scheduled")
                                 .onTap { emit("scheduledOpened") }
                         }
@@ -356,9 +326,11 @@ ZStack(alignment: .topLeading) {
         ZStack {
             Rect().fill("#00000055").fillWidth().fillHeight().id("modal-outside").onTap { emit("modalClosed") }
             VStack(spacing: 0) {
-                TitleBar(title: modal.title) {
-                    IconAction(image: "icon.modalClose", size: 32).cornerRadius(16, curve: "circular").hoverColor("track").accessibility(l10n("Navigation.Close"), role: "button").id("modal-close")
-                        .onTap { emit("modalClosed") }
+                if modal.header != false {
+                    TitleBar(title: modal.title) {
+                        IconAction(image: "icon.modalClose", size: 32).cornerRadius(16, curve: "circular").hoverColor("track").accessibility(l10n("Navigation.Close"), role: "button").id("modal-close")
+                            .onTap { emit("modalClosed") }
+                    }
                 }
                 if (modal.notice ?? "") != "" {
                     Label(text: modal.notice, tone: "destructive").textAlign(.center).padding(leading: 20, trailing: 20, bottom: 12).fillWidth().id("modal-notice")

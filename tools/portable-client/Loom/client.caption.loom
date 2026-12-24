@@ -1,0 +1,11 @@
+meta background = "clear"
+
+state caption = ""
+state placeholder = ""
+
+ScrollView {
+    VStack(spacing: 0) {
+        PlainTextInput(text: $caption, placeholder: placeholder, fill: "clear").lineLimit(9).fillWidth().accessibility(placeholder).id("caption")
+            .onChange { emit("typing", caption) }.onTap { emit("submit") }
+    }.padding(v: 6).fillWidth().id("body")
+}.fillWidth().fillHeight()
