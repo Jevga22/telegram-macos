@@ -786,7 +786,7 @@ static bool continue_without_card(MDSession *session) {
     if (!session->usesCard) return false;
     MDSessionOptions options = { .video = true };
     avcodec_free_context(&session->codec);
-    return open_stream_codec(session, session->format->streams[session->stream], &options) && seek_session(session, session->resumeValue, FFMAX(session->resumeTimescale, 1), 1);
+    return open_stream_codec(session, session->format->streams[session->stream], &options) && seek_session(session, FFMAX(session->resumeValue, 0), FFMAX(session->resumeTimescale, 1), 1);
 }
 
 int32_t MDSessionRead(MDSession *session, MDSessionFrame *output) {

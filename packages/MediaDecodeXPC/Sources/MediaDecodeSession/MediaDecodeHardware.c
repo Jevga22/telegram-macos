@@ -7,16 +7,21 @@
 #include <libavutil/hwcontext_d3d11va.h>
 
 static const int64_t smallest_picture = 1280 * 720;
+static const ULONGLONG milliseconds_between_tries = 60000;
 
 static AVBufferRef *shared_device(void) {
     static SRWLOCK lock = SRWLOCK_INIT;
     static AVBufferRef *device = NULL;
+    static ULONGLONG next_try = 0;
     AcquireSRWLockExclusive(&lock);
     if (device) {
         AVD3D11VADeviceContext *direct = ((AVHWDeviceContext *)device->data)->hwctx;
         if (ID3D11Device_GetDeviceRemovedReason(direct->device) != S_OK) av_buffer_unref(&device);
     }
-    if (!device && av_hwdevice_ctx_create(&device, AV_HWDEVICE_TYPE_D3D11VA, NULL, NULL, 0) < 0) device = NULL;
+    if (!device && GetTickCount64() >= next_try && av_hwdevice_ctx_create(&device, AV_HWDEVICE_TYPE_D3D11VA, NULL, NULL, 0) < 0) {
+        device = NULL;
+        next_try = GetTickCount64() + milliseconds_between_tries;
+    }
     AVBufferRef *shared = device ? av_buffer_ref(device) : NULL;
     ReleaseSRWLockExclusive(&lock);
     return shared;

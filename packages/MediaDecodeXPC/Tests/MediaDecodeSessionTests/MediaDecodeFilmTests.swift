@@ -89,23 +89,29 @@ final class MediaDecodeFilmTests: MediaDecodeHelperTestCase {
         stream.close()
     }
 
+    private func checkTheCardAgainstTheProcessor(_ name: String, pictures count: Int, seekTo seconds: Double, in client: MediaDecodeClient) throws {
+        let film = try Self.film(name)
+        let runs = try [false, true].map { hardware -> [(pts: MediaTime, bytes: [UInt8]?)] in
+            let stream = try value { client.open(input: ClipInput(film), size: Int64(film.count), identity: UUID().uuidString, audio: false, hardware: hardware, completion: $0) }.get()
+            defer { stream.close() }
+            var pictures: [(pts: MediaTime, bytes: [UInt8]?)] = []
+            while let frame = try picture(stream) { pictures.append((frame.pts, frame.pixels.native?.bytes)) }
+            XCTAssertTrue(try value { stream.seek(toSeconds: seconds, preferredTimescale: 600, completion: $0) })
+            while let frame = try picture(stream) { pictures.append((frame.pts, frame.pixels.native?.bytes)) }
+            return pictures
+        }
+        XCTAssertEqual(runs[0].count, count, name)
+        XCTAssertEqual(runs[1].map(\.pts), runs[0].map(\.pts), name)
+        XCTAssertTrue(zip(runs[0], runs[1]).allSatisfy { $0.bytes != nil && $0.bytes == $1.bytes }, name)
+    }
+
     func testTheGraphicsCardGivesThePicturesOfTheProcessor() throws {
         let client = client()
-        for name in ["card-h264.mp4", "open-gop.mp4", "card-av1.mp4"] {
-            let film = try Self.film(name)
-            let runs = try [false, true].map { hardware -> [(pts: MediaTime, bytes: [UInt8]?)] in
-                let stream = try value { client.open(input: ClipInput(film), size: Int64(film.count), identity: UUID().uuidString, audio: false, hardware: hardware, completion: $0) }.get()
-                defer { stream.close() }
-                var pictures: [(pts: MediaTime, bytes: [UInt8]?)] = []
-                while let frame = try picture(stream) { pictures.append((frame.pts, frame.pixels.native?.bytes)) }
-                XCTAssertTrue(try value { stream.seek(toSeconds: 0.6, preferredTimescale: 600, completion: $0) })
-                while let frame = try picture(stream) { pictures.append((frame.pts, frame.pixels.native?.bytes)) }
-                return pictures
-            }
-            XCTAssertEqual(runs[0].count, 33, name)
-            XCTAssertEqual(runs[1].map(\.pts), runs[0].map(\.pts), name)
-            XCTAssertTrue(zip(runs[0], runs[1]).allSatisfy { $0.bytes != nil && $0.bytes == $1.bytes }, name)
-        }
+        for name in ["card-h264.mp4", "open-gop.mp4", "card-av1.mp4"] { try checkTheCardAgainstTheProcessor(name, pictures: 33, seekTo: 0.6, in: client) }
+    }
+
+    func testTheProcessorGoesOnWhereTheGraphicsCardCannot() throws {
+        try checkTheCardAgainstTheProcessor("card-changes.mp4", pictures: 45, seekTo: 0.125, in: client())
     }
 
     func testTheFirstFrameIsTurnedAndScaledIntoTheAskedSize() throws {
