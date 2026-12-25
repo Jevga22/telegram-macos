@@ -95,6 +95,7 @@ struct MDSession {
     int64_t nextOutputSample;
     int64_t target;
     AVRational targetUnit;
+    bool checksSeek;
     int stream;
     bool video;
     bool draining;
@@ -771,9 +772,14 @@ static bool seek_session(MDSession *session, int64_t value, int32_t timescale, i
     session->targetUnit = (AVRational){1, timescale};
     session->resumeValue = value;
     session->resumeTimescale = timescale;
+    session->checksSeek = secondsBefore == 0 && session->target != AV_NOPTS_VALUE;
     session->draining = false;
     session->pendingFrame = false;
     return true;
+}
+
+static bool starts_after_target(const MDSession *session, int64_t timestamp) {
+    return session->target != AV_NOPTS_VALUE && timestamp != AV_NOPTS_VALUE && av_compare_ts(timestamp, session->format->streams[session->stream]->time_base, session->target, session->targetUnit) > 0;
 }
 
 static bool continue_without_card(MDSession *session) {
@@ -818,6 +824,9 @@ int32_t MDSessionRead(MDSession *session, MDSessionFrame *output) {
             }
             bool timing = timestamp != AV_NOPTS_VALUE && duration >= 0 && !__builtin_mul_overflow(timestamp, stream->time_base.num, &output->pts) && !__builtin_mul_overflow(duration, stream->time_base.num, &output->duration);
             output->timescale = stream->time_base.den;
+            bool landedLate = session->checksSeek && starts_after_target(session, timestamp);
+            session->checksSeek = false;
+            if (landedLate && seek_session(session, session->target, session->targetUnit.den, 1)) continue;
             bool isEarly = session->video && timing && ends_before_target(session, timestamp, duration);
             if (isEarly && skippedPixels < MDSkippedPixelsPerRead) {
                 skippedPixels += FFMAX((int64_t)session->frame->width * session->frame->height, MDSkippedFramePixels);

@@ -73,9 +73,25 @@ final class MediaDecodeFilmTests: MediaDecodeHelperTestCase {
         stream.close()
     }
 
+    func testASeekLandsOnThePictureJustBeforeAKeyPicture() throws {
+        let stream = try open(Self.film("open-gop.mp4"), in: client())
+        var whole: [(pts: MediaTime, bytes: [UInt8]?)] = []
+        while let frame = try picture(stream) { whole.append((frame.pts, frame.pixels.native?.bytes)) }
+        XCTAssertEqual(whole.map { ($0.pts.seconds * 25).rounded() }, (0 ..< 24).map(Double.init))
+        for index in whole.indices.reversed() {
+            XCTAssertTrue(try value { stream.seek(toSeconds: Double(index) / 25 + 0.001, preferredTimescale: 12800, completion: $0) })
+            for expected in whole[index...].prefix(2) {
+                let frame = try picture(stream)
+                XCTAssertEqual(frame?.pts, expected.pts, "\(index)")
+                XCTAssertEqual(frame?.pixels.native?.bytes, expected.bytes, "\(index)")
+            }
+        }
+        stream.close()
+    }
+
     func testTheGraphicsCardGivesThePicturesOfTheProcessor() throws {
         let client = client()
-        for name in ["card-h264.mp4", "card-hevc10.mp4", "card-av1.mp4"] {
+        for name in ["card-h264.mp4", "open-gop.mp4", "card-av1.mp4"] {
             let film = try Self.film(name)
             let runs = try [false, true].map { hardware -> [(pts: MediaTime, bytes: [UInt8]?)] in
                 let stream = try value { client.open(input: ClipInput(film), size: Int64(film.count), identity: UUID().uuidString, audio: false, hardware: hardware, completion: $0) }.get()

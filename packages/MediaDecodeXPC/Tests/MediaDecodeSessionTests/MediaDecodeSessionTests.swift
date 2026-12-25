@@ -170,6 +170,22 @@ final class MediaDecodeSessionTests: XCTestCase {
     }
     #endif
 
+    #if os(Windows)
+    func testTheGraphicsCardDecodesLargeFilmsWhenItIsAskedFor() throws {
+        func usesCard(_ name: String, hardware: Bool) throws -> Bool {
+            var options = MDSessionOptions(), frame = MDSessionFrame()
+            (options.video, options.hardware) = (true, hardware)
+            return try Self.withSession(MediaDecodeHelperTestCase.film(name), options) { session in
+                XCTAssertEqual(Int(MDSessionRead(try XCTUnwrap(session), &frame)), Int(MDDecodeFrame))
+                return frame.hardwareAccelerated
+            }
+        }
+        XCTAssertFalse(try usesCard("card-h264.mp4", hardware: false))
+        XCTAssertFalse(try usesCard("tone.mp4", hardware: true))
+        try XCTSkipUnless(try usesCard("card-h264.mp4", hardware: true), "no graphics card decodes H.264 here")
+    }
+    #endif
+
     func testPlaneCopiesCheckTheDestination() throws {
         try withSession(fixture(Self.losslessVP9)) { session in
             let session = try XCTUnwrap(session)
