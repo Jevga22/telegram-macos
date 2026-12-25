@@ -73,6 +73,25 @@ final class MediaDecodeFilmTests: MediaDecodeHelperTestCase {
         stream.close()
     }
 
+    func testTheGraphicsCardGivesThePicturesOfTheProcessor() throws {
+        let client = client()
+        for name in ["card-h264.mp4", "card-hevc10.mp4", "card-av1.mp4"] {
+            let film = try Self.film(name)
+            let runs = try [false, true].map { hardware -> [(pts: MediaTime, bytes: [UInt8]?)] in
+                let stream = try value { client.open(input: ClipInput(film), size: Int64(film.count), identity: UUID().uuidString, audio: false, hardware: hardware, completion: $0) }.get()
+                defer { stream.close() }
+                var pictures: [(pts: MediaTime, bytes: [UInt8]?)] = []
+                while let frame = try picture(stream) { pictures.append((frame.pts, frame.pixels.native?.bytes)) }
+                XCTAssertTrue(try value { stream.seek(toSeconds: 0.6, preferredTimescale: 600, completion: $0) })
+                while let frame = try picture(stream) { pictures.append((frame.pts, frame.pixels.native?.bytes)) }
+                return pictures
+            }
+            XCTAssertEqual(runs[0].count, 33, name)
+            XCTAssertEqual(runs[1].map(\.pts), runs[0].map(\.pts), name)
+            XCTAssertTrue(zip(runs[0], runs[1]).allSatisfy { $0.bytes != nil && $0.bytes == $1.bytes }, name)
+        }
+    }
+
     func testTheFirstFrameIsTurnedAndScaledIntoTheAskedSize() throws {
         let client = client()
         func pixels(_ data: Data, _ width: Int, _ height: Int) throws -> (MediaDecodeFirstFrame, [UInt8]) {

@@ -1,3 +1,4 @@
+#include "MediaDecodeHardware.h"
 #include "MediaDecodeInput.h"
 #include <errno.h>
 #include <limits.h>
@@ -48,7 +49,7 @@ bool MDInputOptions(AVDictionary **options, bool webM) {
     if (av_dict_set(options, "protocol_whitelist", "", 0) < 0) return false;
 #if !defined(__APPLE__)
     if (av_dict_set(options, "format_whitelist", webM ? "matroska" : "aac,mov,m4v,mp3,ogg,flac,wav,aiff,matroska,mpegts", 0) < 0 ||
-        av_dict_set(options, "codec_whitelist", "mjpeg,mjpegb,prores,mpeg4,h264,libvpx-vp9,vp9,hevc,libopus,opus,mp3,mp3float,aac,flac,alac,pcm_s16le,pcm_s24le,pcm_f32le,gsm_ms,vorbis,libdav1d", 0) < 0) {
+        av_dict_set(options, "codec_whitelist", "mjpeg,mjpegb,prores,mpeg4,h264,libvpx-vp9,vp9,hevc,libopus,opus,mp3,mp3float,aac,flac,alac,pcm_s16le,pcm_s24le,pcm_f32le,gsm_ms,vorbis,libdav1d,av1", 0) < 0) {
         av_dict_free(options);
         return false;
     }
@@ -109,6 +110,9 @@ struct MDSession {
     const MDSessionPlatform *platform;
     void *platformContext;
     bool platformDecodes;
+    bool usesCard;
+    int64_t resumeValue;
+    int32_t resumeTimescale;
 };
 
 bool MDValidDimensions(int width, int height) {
@@ -246,7 +250,8 @@ static bool open_stream_codec(MDSession *session, AVStream *stream, const MDSess
     bool subsampled = !format || (format->log2_chroma_w > 0 && format->log2_chroma_h > 0);
     bool prefersHardware = session->reserveWorking && session->video && !platformDecodes && options->hardware && platform && subsampled && estimate.hardware < estimate.software;
     if (session->reserveWorking && !reserve_working(session, platformDecodes || prefersHardware ? estimate.hardware : estimate.software, estimate.output)) return false;
-    const AVCodec *codec = select_decoder(stream->codecpar->codec_id, options->hardware && session->video ? platform : NULL);
+    const AVCodec *onCard = options->hardware && session->video && !session->thumbnailInput && !platform ? MDHardwareDecoder(stream->codecpar) : NULL;
+    const AVCodec *codec = onCard ? onCard : select_decoder(stream->codecpar->codec_id, options->hardware && session->video ? platform : NULL);
     if (codec && session->format->codec_whitelist && !av_match_name(codec->name, session->format->codec_whitelist)) return false;
     for (int attempt = 0; codec && attempt < 2; attempt++) {
         bool requiresHardware = codec->id == AV_CODEC_ID_AV1 && strcmp(codec->name, "av1") == 0;
@@ -261,6 +266,7 @@ static bool open_stream_codec(MDSession *session, AVStream *stream, const MDSess
             session->codec->thread_type = 0;
             if (session->video) session->codec->pkt_timebase = stream->time_base;
             if (session->video && options->hardware && platform) platform->attachHardware(session->codec, codec);
+            if (codec == onCard) MDHardwareAttach(session->codec, codec);
             if (requiresHardware && !session->codec->hw_device_ctx) {
                 result = AVERROR(ENOSYS);
             } else {
@@ -272,6 +278,7 @@ static bool open_stream_codec(MDSession *session, AVStream *stream, const MDSess
             session->softwareWorkingBytes = platformDecodes ? estimate.hardware : estimate.software;
             session->outputHeadroomBytes = estimate.output;
             session->platformDecodes = platformDecodes;
+            session->usesCard = !platform && session->codec->hw_device_ctx;
             session->workingHardware = prefersHardware && session->codec->hw_device_ctx;
             if (!prefersHardware || session->workingHardware || reserve_working(session, estimate.software, estimate.output)) return true;
             avcodec_free_context(&session->codec);
@@ -719,6 +726,7 @@ static MDSessionOutput output_video(MDSession *session, const AVCodecParameters 
     output->width = frame->width;
     output->height = frame->height;
     describe_color(frame, output);
+    if (!session->platform && hardware_frame(frame) && !MDHardwareCopyBack(frame)) return MDSessionOutputFailed;
     bool infersColor = lacks_h264_color(session, parameters, frame);
     bool professional = !session->platform && parameters->codec_id == AV_CODEC_ID_PRORES;
     bool infersMatrix = infersColor || (professional && frame->colorspace == AVCOL_SPC_UNSPECIFIED);
@@ -742,6 +750,37 @@ static bool ends_before_target(const MDSession *session, int64_t timestamp, int6
     int64_t end;
     return session->target != AV_NOPTS_VALUE && timestamp != AV_NOPTS_VALUE && duration > 0 && !__builtin_add_overflow(timestamp, duration, &end) &&
         av_compare_ts(end, session->format->streams[session->stream]->time_base, session->target, session->targetUnit) <= 0;
+}
+
+static bool seek_session(MDSession *session, int64_t value, int32_t timescale, int64_t secondsBefore) {
+    if (!session || value < 0 || timescale <= 0 || session->failed) return false;
+    AVStream *stream = session->format->streams[session->stream];
+    int64_t timestamp = av_rescale_q(value, (AVRational){1, timescale}, stream->time_base);
+    if (timestamp < 0 || timestamp == INT64_MAX) return false;
+    int64_t start = FFMAX(timestamp - av_rescale_q(secondsBefore, (AVRational){1, 1}, stream->time_base), 0);
+    if (av_seek_frame(session->format, session->stream, start, AVSEEK_FLAG_BACKWARD) < 0) return false;
+    avcodec_flush_buffers(session->codec);
+    av_packet_unref(session->packet);
+    av_frame_unref(session->frame);
+    MDSessionReleaseOutput(session);
+    swr_free(&session->resampler);
+    av_channel_layout_uninit(&session->resamplerLayout);
+    session->resamplerFormat = AV_SAMPLE_FMT_NONE;
+    session->nextAudioTimestamp = AV_NOPTS_VALUE;
+    session->target = session->video && value > 0 ? value : AV_NOPTS_VALUE;
+    session->targetUnit = (AVRational){1, timescale};
+    session->resumeValue = value;
+    session->resumeTimescale = timescale;
+    session->draining = false;
+    session->pendingFrame = false;
+    return true;
+}
+
+static bool continue_without_card(MDSession *session) {
+    if (!session->usesCard) return false;
+    MDSessionOptions options = { .video = true };
+    avcodec_free_context(&session->codec);
+    return open_stream_codec(session, session->format->streams[session->stream], &options) && seek_session(session, session->resumeValue, FFMAX(session->resumeTimescale, 1), 1);
 }
 
 int32_t MDSessionRead(MDSession *session, MDSessionFrame *output) {
@@ -808,7 +847,10 @@ int32_t MDSessionRead(MDSession *session, MDSessionFrame *output) {
             }
             session->pendingFrame = false;
             av_frame_unref(session->frame);
-            if (converted) return MDDecodeFrame;
+            if (converted) {
+                if (session->usesCard && !__builtin_add_overflow(output->pts, output->duration, &session->resumeValue)) session->resumeTimescale = output->timescale;
+                return MDDecodeFrame;
+            }
             break;
         }
         if (result == AVERROR_EOF) {
@@ -841,26 +883,11 @@ int32_t MDSessionRead(MDSession *session, MDSessionFrame *output) {
         av_packet_unref(session->packet);
     }
     memset(output, 0, sizeof(*output));
+    if (continue_without_card(session)) return MDSessionRead(session, output);
     session->failed = true;
     return MDDecodeError;
 }
 
 bool MDSessionSeek(MDSession *session, int64_t value, int32_t timescale) {
-    if (!session || value < 0 || timescale <= 0 || session->failed) return false;
-    AVStream *stream = session->format->streams[session->stream];
-    int64_t timestamp = av_rescale_q(value, (AVRational){1, timescale}, stream->time_base);
-    if (timestamp < 0 || timestamp == INT64_MAX || av_seek_frame(session->format, session->stream, timestamp, AVSEEK_FLAG_BACKWARD) < 0) return false;
-    avcodec_flush_buffers(session->codec);
-    av_packet_unref(session->packet);
-    av_frame_unref(session->frame);
-    MDSessionReleaseOutput(session);
-    swr_free(&session->resampler);
-    av_channel_layout_uninit(&session->resamplerLayout);
-    session->resamplerFormat = AV_SAMPLE_FMT_NONE;
-    session->nextAudioTimestamp = AV_NOPTS_VALUE;
-    session->target = session->video && value > 0 ? value : AV_NOPTS_VALUE;
-    session->targetUnit = (AVRational){1, timescale};
-    session->draining = false;
-    session->pendingFrame = false;
-    return true;
+    return seek_session(session, value, timescale, 0);
 }
