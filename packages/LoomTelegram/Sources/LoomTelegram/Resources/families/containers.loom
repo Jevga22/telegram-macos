@@ -347,8 +347,14 @@ component WorkspaceFloatingSurface(kind = "inspector") {
     }
 }
 component QrStudioSheetPanel(tint, dark = false) {
-    ZStack(alignment: .top) { content }
-        .glass(radius: 27, tint: tint, tintAlpha: 0.72, appearance: dark ? "dark" : "light", shadow: false, border: false)
+    ZStack(alignment: .top) {
+        ZStack {}
+            .fillWidth()
+            .fillHeight()
+            .glass(radius: 27, tint: tint, tintAlpha: 0.72, appearance: dark ? "dark" : "light", shadow: false, border: false)
+            .margin(bottom: -27)
+        content
+    }
         .cornerRadius(topLeading: 27, topTrailing: 27, bottomLeading: 20, bottomTrailing: 20)
         .clip()
 }
