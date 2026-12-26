@@ -489,7 +489,7 @@ component QrStudioWipe(part, side, plan, ink, pastel) {
         } else {
             ZStack(alignment: .topLeading) {
                 Rect().gradient(colors: colors, stops: hot ? [0, 0.35, 1] : nil, start: [0.5, start], end: [0.5, end])
-                    .frame(width: side, height: side * 3).offset(y: plan.offset)
+                    .frame(width: side, height: side * 3).margin(top: plan.offset)
                     .keyframes(y: plan.motion, duration: plan.duration, curve: "linear")
             }.frame(width: side, height: side).mask(path: ember ? last(plan.ember) : nil)
                 .keyframes(path: ember ? plan.ember : [], duration: plan.duration, curve: "linear")
