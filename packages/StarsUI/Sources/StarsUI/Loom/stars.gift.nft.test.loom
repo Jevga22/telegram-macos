@@ -569,14 +569,14 @@ test "no-backdrop-action-tiles quick actions" {
 
 test "variant-english caption" {
     fixture("variant-english")
-    expect(element("variantsPill").text == "🤡   View all variants 🤡")
+    expect(element("variantsPill").text == "🤡   View all variants >")
     tap("variantsPill")
     expectCall("navigate.giftTrait", args: ["models"])
 }
 
 test "variant-repeat caption" {
     fixture("variant-repeat")
-    expect(element("variantsPill").text == "🤡🤡🤡   with 🤡 and another 🤡")
+    expect(element("variantsPill").text == ">>🤡   with 🤡 and another >")
     tap("variantsPill")
     expectCall("navigate.giftTrait", args: ["models"])
 }

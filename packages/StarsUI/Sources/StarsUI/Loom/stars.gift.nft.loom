@@ -318,7 +318,7 @@ func giftSpan(style, text, emoji) {
 let variantStyle = ["size": 14, "weight": "medium", "color": "#292b36ff"]
 
 func variantPartSpans(part) = reduce(split(part, ">"), [], (spans, text, index) =>
-    spans + (index > 0 ? [giftSpan(variantStyle, giftEmojiPlaceholder, "theme:Icon_GeneralNext:#292b36")] : [])
+    spans + (index > 0 ? [mergeRecord(giftSpan(variantStyle, ">", nil), ["image": "theme:Icon_GeneralNext:#292b36"])] : [])
           + (text != "" ? [giftSpan(variantStyle, text, nil)] : []))
 
 func variantSpans(variants) {
