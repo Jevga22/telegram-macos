@@ -36,7 +36,7 @@ final class PortableDesktopWindowTests: XCTestCase {
     func testAGalleryWindowHasItsSizeAndTitleAndWaitsToBeShown() {
         let window = Hosts.current.galleryWindow(CGRect(x: 0, y: 0, width: 1280, height: 720), title: "Gallery", on: second)
         XCTAssertEqual(window.frame, second.frame)
-        XCTAssertEqual((window as? LoomPresentedWindow).map { [$0.title, "\($0.isShownFullScreen)"] }, ["Gallery", "true"])
+        XCTAssertEqual((window as? LoomPresentedWindow).map { [$0.title, "\($0.isShownFullScreen)", "\($0.isBorderless)"] }, ["Gallery", "true", "true"])
         XCTAssertFalse(window.isVisible || window.isKeyWindow)
         var shown: [Bool] = []
         let watching = window.exposure.start(next: { shown.append($0) })

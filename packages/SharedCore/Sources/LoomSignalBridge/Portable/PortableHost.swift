@@ -545,7 +545,7 @@ final class PortableHosts: HostProvider {
 
     private func stageWindow(_ frame: CGRect, title: String = "", on screen: PlatformScreen?) -> PortableWindow {
         let window = PortableWindow(size: frame.size), corner = screen?.frame.origin ?? .zero
-        window.title = title
+        (window.title, window.isBorderless) = (title, true)
         window.startHidden(at: CGPoint(x: corner.x + frame.minX, y: corner.y + frame.minY))
         if frame.size == screen?.frame.size { window.toggleFullScreen(nil) }
         return window
