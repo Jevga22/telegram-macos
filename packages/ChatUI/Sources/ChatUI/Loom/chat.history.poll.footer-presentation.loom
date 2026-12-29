@@ -10,7 +10,10 @@ func pollFooterControls(facts) = [
 ]
 
 func pollFooterVotes(facts) = facts.public && (facts.count ?? 0) != 0 ? l10n("ChatPoll.ViewVotes_other", facts.count ?? 0) : nil
-func pollFooterActionLabel(facts) = facts.botQuiz ? nil : facts.closed ? pollFooterVotes(facts) : facts.multiple && !facts.selected ? l10n("Chat.Poll.SubmitVote") : facts.selected && facts.public ? l10n("ChatPoll.ViewVotes_other", facts.count ?? 0) : nil
+func pollFooterActionLabel(facts) = facts.botQuiz ? nil
+    : facts.closed ? pollFooterVotes(facts)
+    : facts.multiple && !facts.selected ? l10n("Chat.Poll.SubmitVote")
+    : facts.selected && facts.public && facts.hidden != true ? l10n("ChatPoll.ViewVotes_other", facts.count ?? 0) : nil
 
 func pollFooterPixel(value, scale) = floor(value * scale) / scale
 

@@ -399,8 +399,8 @@ extension ChatLoomDrawnPoll {
         return .init(text: reading?["title"]?.asString ?? "", live: reading?["live"]?.isTruthy == true)
     }
 
-    static func actionLabel(closed: Bool, multiple: Bool, selected: Bool, botQuiz: Bool, isPublic: Bool, count: Int32) -> String? {
-        footerEvaluator.value("label", [.record(["closed": .bool(closed), "multiple": .bool(multiple), "selected": .bool(selected), "botQuiz": .bool(botQuiz), "public": .bool(isPublic), "count": .int(Int(count))])], slot: "output")?.asString
+    static func actionLabel(closed: Bool, multiple: Bool, selected: Bool, botQuiz: Bool, isPublic: Bool, hidden: Bool, count: Int32) -> String? {
+        footerEvaluator.value("label", [.record(["closed": .bool(closed), "multiple": .bool(multiple), "selected": .bool(selected), "botQuiz": .bool(botQuiz), "public": .bool(isPublic), "hidden": .bool(hidden), "count": .int(Int(count))])], slot: "output")?.asString
     }
 
     static func addAttached(_ attached: Attached, frame: CGRect, account: Account?, presentation: TelegramPresentationTheme, token: String,

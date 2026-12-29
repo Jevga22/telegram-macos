@@ -57,6 +57,17 @@ test "Anonymous and public results use the vote count for the view-votes label" 
     expect(state("output") == nil)
 }
 
+test "Hidden poll results become available only after closing" {
+    handle("label", args: [["public": true, "hidden": true, "selected": true, "count": 4]])
+    expect(state("output") == nil)
+    handle("label", args: [["public": true, "hidden": true, "selected": true, "count": 0]])
+    expect(state("output") == nil)
+    handle("label", args: [["public": true, "hidden": true, "multiple": true, "selected": false]])
+    expect(state("output") == "Vote")
+    handle("label", args: [["public": true, "closed": true, "selected": true, "count": 4]])
+    expect(state("output") == "View Votes (4)")
+}
+
 test "A bot quiz never offers a footer action" {
     handle("label", args: [["closed": false, "multiple": false, "selected": false, "botQuiz": true, "public": true, "count": 4]])
     expect(state("output") == nil)
