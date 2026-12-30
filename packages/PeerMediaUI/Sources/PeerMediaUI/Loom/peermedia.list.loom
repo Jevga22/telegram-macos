@@ -139,26 +139,8 @@ func menuItems(row) {
 
 func linkInitial(initial) = initial == nil || initial == "" ? "L" : upper(initial)
 
-func fileExtension(title) {
-    let parts = split(title ?? "", ".")
-    return count(parts) > 1 && last(parts) != "" ? last(parts) : title ?? ""
-}
-
-func fileTileInk(title) {
-    let name = lower(fileExtension(title))
-    let known = findIndex(["doc docx txt psd", "xls xlsx csv", "pdf ppt pptx key", "zip rar ai mp3 mov avi"], names => contains(split(names, " "), name))
-    return ["#72B1DF|#3E7EBA", "#5FBE67|#3EA34A", "#E47272|#D6454C", "#EFC274|#D99546"][known >= 0 ? known : (first(codepoints(name)) ?? 0) % 4]
-}
-
-component FileTile(row) {
-    RoundedFill(color: fileTileInk(row.title), radius: 4) {
-        TintedLabel(text: fileExtension(row.title), font: 18, ink: "white", weight: "semibold").lineLimit(1).truncation(.middle)
-            .frame(maxWidth: 60).accessibility(role: "none").id("tile_\(row.id)")
-    }.frame(width: 70, height: 70)
-}
-
 component MediaThumb(row) {
-    let side = desktopMedia() && row.kind == "file" ? 70 : 40
+    let side = row.kind == "file" ? fileRowPhoto : 40
     ZStack {
         if (row.kind == "music" && thumbFill(row.kind) != nil) || (row.kind == "link" && row.thumb == "") {
             RoundedFill(color: thumbFill(row.kind), radius: thumbnailRadius(row)) {}.frame(width: 40, height: 40)
@@ -169,8 +151,8 @@ component MediaThumb(row) {
                 Glyph(name: data.note, color: secondaryInk()).contentMode("fill").frame(width: data.noteWidth, height: data.noteHeight).accessibility(role: "none")
             }
         }
-        if side == 70 && row.hasDimensions != true {
-            FileTile(row: row)
+        if row.kind == "file" && row.hasDimensions != true {
+            ProfileFileTile(id: row.id, name: row.title ?? "", thumb: row.thumb)
         } else if row.thumb != "" {
             RoundedPicture(name: row.thumb, radius: thumbnailRadius(row)).frame(width: side, height: side)
         }
@@ -200,7 +182,7 @@ component MediaThumb(row) {
 
 component FileText(row) {
     ZStack(alignment: .topLeading) {
-        TintedLabel(text: row.title, font: 13, ink: textInk(), weight: "medium").lineLimit(1).truncation(.middle).id("name_" + row.id).padding(top: desktopMedia() ? 4 : 2)
+        TintedLabel(text: row.title, font: 13, ink: textInk(), weight: "medium").lineLimit(1).truncation(.middle).id("name_" + row.id).padding(top: fileRowTitleTop)
         if row.status == "local" && row.complete && canSave(row) {
             TintedLabel(text: l10n("Context.ShowInFinder"), font: 13, ink: "link")
                 .lineLimit(1).margin(top: fileCaptionTop()).id("finder_\(row.id)").onTap {
@@ -262,12 +244,10 @@ func listMonth(items, top, index) {
     return heading + map(items, (row, i) => [...row, "position": listPosition(i, count(items), top), "hasNext": i + 1 < count(items)])
 }
 
-func desktopMedia() = profileMediaList == 1
-
 func listRows(raw) {
     let index = data.index ?? mediaIndex
     let rows = index[first(raw).id] == nil ? raw : reduce(mediaMonths(raw, index), [], (result, items, i) => result + listMonth(items, i == 0, index))
-    return desktopMedia() && any(rows, row => row.kind == "link" && row.postedAt != nil) ? linkDirectory(rows) : rows
+    return profileMediaList == 1 && any(rows, row => row.kind == "link" && row.postedAt != nil) ? linkDirectory(rows) : rows
 }
 
 func linkDirectory(rows) {
@@ -362,14 +342,14 @@ component MediaSelection(selected) {
 }
 
 component MediaRowBody(row, top = rowTop(row.position, data.plain == true) ? 20 : 0, bottom = rowBottom(row.position, data.plain == true) ? 20 : 0) {
-    let file = desktopMedia() && row.kind == "file"
+    let file = row.kind == "file"
     let left = listSelecting() ? 50 : 14
-    let textLeft = left + (file ? 86 : 50)
+    let textLeft = left + (file ? fileRowPhoto + fileRowGap : 50)
     FillCornerPlate(fill: cardFill(), top: top, bottom: bottom, align: "bottomLeading") {
-        HStack(alignment: .top, spacing: file ? 16 : 10) {
+        HStack(alignment: .top, spacing: file ? fileRowGap : 10) {
             MediaThumb(row: row)
             MediaText(row: row)
-        }.padding(leading: left, trailing: 14, top: file ? 4 : 12, bottom: file ? 3 : 12).fillWidth()
+        }.padding(leading: left, trailing: 14, top: file ? fileRowTop : 12, bottom: file ? fileRowBottom : 12).fillWidth()
         if listSelecting() {
             HStack {
                 MediaSelection(selected: listSelected(row))
@@ -434,19 +414,16 @@ component MediaRow(row, announceAudio = row.kind != "link" && !listSelecting() &
 }
 
 component SkeletonRows() {
-    let links = desktopMedia() && data.kind == "link"
-    let side = !desktopMedia() ? 40 : links ? 32 : data.kind == "file" ? 46 : 42
-    let rowH = links ? 56 : 64
     VStack(spacing: 0) {
         for r in [0, 1, 2, 3, 4] key r {
             HStack(alignment: .center, spacing: 10) {
-                ShimmerBlock(radius: 8).frame(width: side, height: side)
+                ShimmerBlock(radius: 8).frame(width: 40, height: 40)
                 VStack(spacing: 6, alignment: .leading) {
-                    ShimmerBlock(radius: 5).frame(width: r == 1 || r == 3 ? 160 : 210, height: desktopMedia() ? 10 : 12)
+                    ShimmerBlock(radius: 5).frame(width: r == 1 || r == 3 ? 160 : 210, height: 12)
                     ShimmerBlock(radius: 4).frame(width: r == 2 ? 120 : 96, height: 10)
                 }
                 Spacer()
-            }.padding(h: rowInset, v: (rowH - side) / 2).frame(height: rowH).fillWidth()
+            }.padding(h: rowInset, v: 12).frame(height: 64).fillWidth()
         }
     }.fillWidth().id("historySkeleton")
 }
